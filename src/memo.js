@@ -24,6 +24,7 @@ export function buildMemo({ facts, result, provenance }) {
   lines.push(`# TailCheck memo — ${title}`);
   lines.push('');
   lines.push(`**Safety score: ${result.score}/100 (grade ${result.grade}, confidence ${result.confidence})**`);
+  if (result.verdict) lines.push(`**Verdict: ${result.verdict.text}**`);
   lines.push('');
   lines.push('## Why');
   for (const f of result.factors) {
@@ -39,6 +40,13 @@ export function buildMemo({ facts, result, provenance }) {
   lines.push('## Market snapshot');
   lines.push(`- Market cap: ${fmtUsd(facts.marketCapUsd)} · FDV: ${fmtUsd(facts.fdvUsd)} · 24h volume: ${fmtUsd(facts.volume24hUsd)}`);
   if (facts.deepestPool) lines.push(`- Deepest pool: ${facts.deepestPool} (${facts.poolCount} pools tracked)`);
+  if (facts.totalReserveUsd != null) lines.push(`- Total reserve across pools: ${fmtUsd(facts.totalReserveUsd)}`);
+  if (facts.holdersCount != null) lines.push(`- Holders: ${facts.holdersCount.toLocaleString()}`);
+  if (facts.gtScore != null) lines.push(`- CoinGecko GT score: ${facts.gtScore.toFixed(1)}${facts.gtVerified ? ' (GT-verified)' : ''}`);
+  if (facts.onchainCheck) {
+    const oc = facts.onchainCheck;
+    lines.push(`- Solana RPC cross-check: mint authority ${oc.mintAuthorityLive ? 'LIVE' : 'revoked'}, freeze authority ${oc.freezeAuthorityLive ? 'LIVE' : 'revoked'} — ${oc.agreesWithCoinGecko ? 'agrees with CoinGecko' : 'DISAGREES with CoinGecko; onchain values used for scoring'}.`);
+  }
   lines.push('');
   lines.push('## Sources');
   for (const p of provenance) lines.push(`- ${p.source} — fetched ${p.fetchedAt}`);

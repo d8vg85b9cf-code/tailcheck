@@ -137,13 +137,13 @@ export function scoreToken(f) {
     : '';
   const penalties = [];
   if (f.isHoneypot) {
-    penalties.push({ label: 'Flagged as honeypot — sells may be blocked', points: 40 });
+    penalties.push({ key: 'honeypot', label: 'Flagged as honeypot — sells may be blocked', points: 40 });
   }
   if (f.mintAuthorityLive) {
-    penalties.push({ label: `Mint authority still live — supply can be inflated at will${suffix}`, points: Math.round(35 * scale) });
+    penalties.push({ key: 'mint', label: `Mint authority still live — supply can be inflated at will${suffix}`, points: Math.round(35 * scale) });
   }
   if (f.freezeAuthorityLive) {
-    penalties.push({ label: `Freeze authority live — wallets can be frozen${suffix}`, points: Math.round(20 * scale) });
+    penalties.push({ key: 'freeze', label: `Freeze authority live — wallets can be frozen${suffix}`, points: Math.round(20 * scale) });
   }
   score = clamp01(score - penalties.reduce((s, p) => s + p.points, 0) / 100);
 
@@ -158,4 +158,20 @@ export function scoreToken(f) {
     missing,
     confidence: missing.length === 0 ? 'high' : missing.length <= 2 ? 'medium' : 'low',
   };
+}
+
+/** Bottom-line verdict for a human about to trade. Derived only from the
+ *  score, penalties and confidence — no new data, no invented certainty. */
+export function verdictFor(result) {
+  const keys = new Set(result.penalties.map((p) => p.key));
+  if (keys.has('honeypot')) {
+    return { level: 'avoid', text: 'AVOID — flagged as a honeypot; selling may be blocked.' };
+  }
+  if (result.score < 30) {
+    return { level: 'avoid', text: 'AVOID — risk profile matches the classic rug pattern. Do not trade without independent verification.' };
+  }
+  if (result.score < 70 || result.penalties.length > 0 || result.confidence === 'low') {
+    return { level: 'caution', text: 'CAUTION — tradable only with small size and eyes open; see the flags above.' };
+  }
+  return { level: 'ok', text: 'OK — no major red flags in the available data. Still not financial advice.' };
 }

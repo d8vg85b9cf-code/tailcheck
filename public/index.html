@@ -54,6 +54,7 @@
   <button data-q="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</button>
   <button data-q="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>
   <button data-q="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr">Compare memes</button>
+  <button id="scan">🛰️ Scan new pools</button>
   <span>· offline samples:</span>
   <button data-q="healthy">healthy</button>
   <button data-q="mid">mid</button>
@@ -88,6 +89,7 @@ function renderCheck(d, q) {
     ['24h volume', usd(d.facts.volume24hUsd)],
     ['Holders', d.facts.holdersCount == null ? 'n/a' : d.facts.holdersCount.toLocaleString()],
     ['Pools tracked', d.facts.poolCount ?? 'n/a'],
+    ['GT score', d.facts.gtScore ?? 'n/a'],
     ['Confidence', d.result.confidence],
   ].map(([k, v]) => `<span class="chip">${esc(k)} <b>${esc(v)}</b></span>`).join('');
   return `<div class="card">
@@ -96,6 +98,8 @@ function renderCheck(d, q) {
       <div class="score">${d.result.score}<small>/100 · grade ${esc(d.result.grade)}</small></div>
     </div>
     <div class="bar"><div style="width:${d.result.score}%"></div></div>
+    ${d.result.verdict ? `<div class="factor ${d.result.verdict.level === 'ok' ? '' : 'warn'}"><b>${esc(d.result.verdict.text)}</b></div>` : ''}
+    ${d.facts.onchainCheck ? `<div class="factor src">Solana RPC cross-check: mint authority ${d.facts.onchainCheck.mintAuthorityLive ? 'LIVE' : 'revoked'}, freeze authority ${d.facts.onchainCheck.freezeAuthorityLive ? 'LIVE' : 'revoked'} — ${d.facts.onchainCheck.agreesWithCoinGecko ? 'agrees with CoinGecko' : 'DISAGREES with CoinGecko; onchain values used'}</div>` : ''}
     <div class="chips">${chips}</div>
     ${factors}${penalties}${missing}
     <p class="src">Sources: ${d.provenance.map((p) => esc(p.source)).join('; ')} · Data by CoinGecko</p>
@@ -141,7 +145,21 @@ async function check(q) {
   }
 }
 document.getElementById('f').onsubmit = (e) => { e.preventDefault(); check(document.getElementById('q').value.trim()); };
-document.querySelectorAll('.samples button').forEach((b) => b.onclick = () => {
+async function scan() {
+  go.disabled = true;
+  out.innerHTML = '<div class="card">Patrolling new Solana pools…</div>';
+  try {
+    const r = await fetch('/api/scan?kind=new&limit=6');
+    const d = await r.json();
+    if (d.error) { out.innerHTML = '<div class="card warn">' + esc(d.error) + '</div>'; return; }
+    out.innerHTML = renderCompare(d.rows.map((x) => ({ ...x, input: x.mint })))
+      .replace('Comparison — safest first', 'Patrol — newest Solana pools, safest first');
+  } catch (e) {
+    out.innerHTML = '<div class="card warn">' + esc(e.message) + '</div>';
+  } finally { go.disabled = false; }
+}
+document.getElementById('scan').onclick = scan;
+document.querySelectorAll('.samples button[data-q]').forEach((b) => b.onclick = () => {
   document.getElementById('q').value = b.dataset.q;
   check(b.dataset.q);
 });

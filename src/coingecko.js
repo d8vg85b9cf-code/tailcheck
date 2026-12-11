@@ -24,7 +24,14 @@ export class CoinGecko {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     const headers = { accept: 'application/json' };
     if (this.apiKey) headers['x-cg-pro-api-key'] = this.apiKey;
-    const res = await fetch(url, { headers });
+    // One retry with backoff on rate-limit / transient server errors, and a
+    // hard timeout so a hung request never stalls the agent loop.
+    let res;
+    for (let attempt = 0; ; attempt++) {
+      res = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+      if (res.ok || attempt >= 1 || ![429, 500, 502, 503].includes(res.status)) break;
+      await new Promise((r) => setTimeout(r, 1200));
+    }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       throw new Error(`CoinGecko ${res.status} on ${path}: ${body.slice(0, 200)}`);

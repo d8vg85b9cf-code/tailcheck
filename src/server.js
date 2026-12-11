@@ -4,7 +4,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import './env.js';
-import { checkToken, compareTokens } from './agent.js';
+import { checkToken, compareTokens, scanPools } from './agent.js';
 
 const PORT = process.env.PORT || 8787;
 const indexHtml = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -25,6 +25,12 @@ createServer(async (req, res) => {
       const rows = await compareTokens(inputs);
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(rows));
+    } else if (url.pathname === '/api/scan') {
+      const kind = url.searchParams.get('kind') === 'trending' ? 'trending' : 'new';
+      const limit = Math.min(10, Math.max(1, Number(url.searchParams.get('limit')) || 6));
+      const r = await scanPools(kind, limit);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(r));
     } else {
       res.writeHead(404).end('not found');
     }

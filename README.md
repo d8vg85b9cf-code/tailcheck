@@ -29,11 +29,31 @@ With a CoinGecko API key, mint-address checks unlock the full onchain picture:
 cp .env.example .env         # then set COINGECKO_API_KEY in .env (never commit it)
 node src/cli.js DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263   # BONK
 node src/cli.js compare <mint1> <mint2> <mint3>   # side-by-side, safest first
-node src/cli.js watch <mint1> <mint2>             # re-check saved tokens, alert on changes
+node src/cli.js scan new 6                        # patrol: screen newest Solana pools
+node src/cli.js scan trending 6                   # patrol: screen trending pools
+node src/cli.js watch <mint1> <mint2> --every 300 # autonomous monitoring loop
 ```
 
-The web dashboard does the same: paste one mint to check it, or several
-comma-separated mints to compare them.
+The web dashboard does the same: paste one mint to check it, several
+comma-separated mints to compare them, or hit **Scan new pools** to patrol
+the freshest Solana launches.
+
+## Agent modes
+
+TailCheck is not just a lookup box — it works on its own:
+
+- **Patrol (`scan`)** — pulls CoinGecko's newest/trending Solana pools,
+  screens each base token end-to-end (score, verdict, red flags) and ranks
+  them safest-first. This is the long-tail problem in action: most brand-new
+  pools score in the avoid/caution range within minutes of launch.
+  Real run, 2026-12-11: four newest pools scored 44, 41, 29 and 7 — the two
+  thinnest ($1.8k / $1.3k liquidity) flagged AVOID.
+- **Watch (`watch --every <sec>`)** — re-checks saved tokens on an interval,
+  keeps a score history, and alerts on score moves ≥10, liquidity drains
+  ≥30%, top-10 concentration jumps ≥10pt, and newly appeared red flags.
+- **Verdict** — every memo ends the guessing with a bottom line
+  (OK / CAUTION / AVOID) derived only from the score, penalties and data
+  confidence.
 
 ![Comparing POPCAT, WIF, BONK, USDC and JUP with live data](docs/screenshots/comparison.png)
 
@@ -51,6 +71,8 @@ from it, and each memo cites the exact endpoints and fetch timestamps.
   pool liquidity (reserve USD) and the oldest tracked pool's age.
 - **Top holders** (`.../tokens/{mint}/top_holders`) — top-10 holder
   percentages, cross-checked against the info endpoint's distribution.
+- **New / trending pools** (`.../new_pools`, `.../trending_pools`) — the
+  patrol mode's discovery feed.
 - **Coin data** (`/coins/{id}`, `/search`) — fallback for listed coins when
   no API key is configured.
 
@@ -67,10 +89,15 @@ Data by CoinGecko.
 TailCheck is built around Solana's long tail: it reads Solana onchain token,
 pool and holder data (network id `solana`) and screens exactly the tokens
 that trade on Solana DEXes, where live mint/freeze authority, concentrated
-holders and thin-pool rugs are the everyday risk. The watchlist mode
-monitors saved Solana mints and alerts when a score drops or a new red flag
-appears — the autonomous, repeatable check an agent should run before any
-trade in an unknown Solana token.
+holders and thin-pool rugs are the everyday risk. On top of the CoinGecko
+data, TailCheck reads the mint account **directly from Solana RPC**
+(`getAccountInfo`, SPL mint layout parsed in `src/solana.js`) and
+cross-checks the mint/freeze authority flags against the chain itself —
+agreement is stated in the memo, disagreement is flagged and the onchain
+value wins for scoring. The watchlist mode monitors saved Solana mints and
+alerts when a score drops or a new red flag appears — the autonomous,
+repeatable check an agent should run before any trade in an unknown
+Solana token.
 
 ## Scoring model
 

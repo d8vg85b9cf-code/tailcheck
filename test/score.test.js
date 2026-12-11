@@ -62,3 +62,48 @@ test('factsFromOnchain tolerates missing payloads (new token)', () => {
   assert.equal(facts.top10HolderPct, null);
   assert.equal(scoreToken(facts).confidence, 'low');
 });
+
+import { verdictFor } from '../src/score.js';
+import { parseMintAccount } from '../src/solana.js';
+import { diffAlerts, mintsFromPools } from '../src/agent.js';
+
+test('verdict: honeypot and low score avoid, clean high score ok', () => {
+  assert.equal(verdictFor({ score: 90, confidence: 'high', penalties: [{ key: 'honeypot' }] }).level, 'avoid');
+  assert.equal(verdictFor(scoreToken(FIXTURES.risky)).level, 'avoid');
+  assert.equal(verdictFor(scoreToken(FIXTURES.healthy)).level, 'ok');
+  assert.equal(verdictFor(scoreToken(FIXTURES.mid)).level, 'caution');
+});
+
+test('parseMintAccount reads SPL mint layout', () => {
+  const buf = Buffer.alloc(82);
+  buf.writeUInt32LE(1, 0);            // mint authority present
+  buf.writeBigUInt64LE(123456789n, 36);
+  buf[44] = 6; buf[45] = 1;
+  buf.writeUInt32LE(0, 46);           // freeze authority revoked
+  const p = parseMintAccount(buf);
+  assert.equal(p.mintAuthorityLive, true);
+  assert.equal(p.freezeAuthorityLive, false);
+  assert.equal(p.decimals, 6);
+  assert.equal(parseMintAccount(Buffer.alloc(10)), null);
+});
+
+test('diffAlerts catches drains, concentration jumps, new flags', () => {
+  const before = { score: 70, liquidityUsd: 100000, top10HolderPct: 20, penalties: [] };
+  const now = { score: 55, liquidityUsd: 40000, top10HolderPct: 35, penalties: [{ key: 'mint', label: 'Mint authority still live' }] };
+  const alerts = diffAlerts(before, now);
+  assert.equal(alerts.length, 4);
+  assert.deepEqual(diffAlerts(null, now), []);
+  assert.deepEqual(diffAlerts(before, before), []);
+});
+
+test('mintsFromPools extracts and dedupes base mints', () => {
+  const mint = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+  const payload = { data: { data: [
+    { attributes: { name: 'Bonk / SOL' }, relationships: { base_token: { data: { id: `solana_${mint}` } } } },
+    { attributes: { name: 'Bonk / USDC' }, relationships: { base_token: { data: { id: `solana_${mint}` } } } },
+    { attributes: { name: 'Bad' }, relationships: { base_token: { data: { id: 'ethereum_0xabc' } } } },
+  ] } };
+  const mints = mintsFromPools(payload);
+  assert.equal(mints.length, 1);
+  assert.equal(mints[0].mint, mint);
+});
