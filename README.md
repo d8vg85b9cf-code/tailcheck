@@ -1,0 +1,96 @@
+# TailCheck 🕵️
+
+**A Solana token due-diligence agent powered by CoinGecko API data.**
+Built for the Superteam × CoinGecko "Long Tail" hackathon (AI Agents track, Dec 2026).
+
+Paste a Solana mint address (or a CoinGecko coin id) and TailCheck gathers
+liquidity, holder concentration, pool age, trading activity and authority
+flags, scores the token 0–100 for safety, and writes a short memo in which
+**every figure is printed next to its source**. Nothing is invented: missing
+data is stated as missing and lowers the stated confidence.
+
+![TailCheck dashboard checking BONK with live CoinGecko onchain data](docs/screenshots/dashboard-check.png)
+
+## Quick start
+
+No dependencies. Node ≥ 20.12 (for built-in `.env` loading).
+
+```bash
+node src/cli.js risky        # offline sample: textbook rug-risk profile
+node src/cli.js healthy      # offline sample: established token
+node src/cli.js solana       # live coin-level data via CoinGecko public API
+npm start                    # web dashboard → http://localhost:8787
+npm test                     # scoring-model tests
+```
+
+With a CoinGecko API key, mint-address checks unlock the full onchain picture:
+
+```bash
+cp .env.example .env         # then set COINGECKO_API_KEY in .env (never commit it)
+node src/cli.js DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263   # BONK
+node src/cli.js compare <mint1> <mint2> <mint3>   # side-by-side, safest first
+node src/cli.js watch <mint1> <mint2>             # re-check saved tokens, alert on changes
+```
+
+The web dashboard does the same: paste one mint to check it, or several
+comma-separated mints to compare them.
+
+![Comparing POPCAT, WIF, BONK, USDC and JUP with live data](docs/screenshots/comparison.png)
+
+## How CoinGecko API is used
+
+CoinGecko data is the core of the product — every score factor is computed
+from it, and each memo cites the exact endpoints and fetch timestamps.
+
+- **Onchain token** (`/onchain/networks/solana/tokens/{mint}`) — price,
+  market cap, FDV, total reserve, 24h DEX volume.
+- **Onchain token info** (`.../tokens/{mint}/info`) — name/symbol, holder
+  count and top-10 supply share, mint/freeze authority flags, honeypot
+  flag, GT score and verified status, categories.
+- **Onchain pools** (`.../tokens/{mint}/pools`) — up to 20 pools: deepest
+  pool liquidity (reserve USD) and the oldest tracked pool's age.
+- **Top holders** (`.../tokens/{mint}/top_holders`) — top-10 holder
+  percentages, cross-checked against the info endpoint's distribution.
+- **Coin data** (`/coins/{id}`, `/search`) — fallback for listed coins when
+  no API key is configured.
+
+The four onchain calls run in parallel and degrade gracefully: a brand-new
+token with no holder data yet still gets a score from the available
+factors, with the gaps named in the memo and confidence lowered. Verified
+against the live Analyst-plan API on 2026-12-11 (BONK, WIF, POPCAT, JUP,
+USDC and a minutes-old pump.fun token).
+
+Data by CoinGecko.
+
+## How Solana is used
+
+TailCheck is built around Solana's long tail: it reads Solana onchain token,
+pool and holder data (network id `solana`) and screens exactly the tokens
+that trade on Solana DEXes, where live mint/freeze authority, concentrated
+holders and thin-pool rugs are the everyday risk. The watchlist mode
+monitors saved Solana mints and alerts when a score drops or a new red flag
+appears — the autonomous, repeatable check an agent should run before any
+trade in an unknown Solana token.
+
+## Scoring model
+
+Transparent fixed weights — liquidity depth 30%, holder concentration 25%,
+pool age (oldest tracked pool) 15%, volume quality (wash-trading pattern)
+15%, FDV overhang 15% — plus hard penalties for a honeypot flag (−40),
+live mint authority (−35) and freeze authority (−20). Authority penalties
+are scaled down only when a token shows an established track record (deep
+liquidity, 100k+ holders, GT-verified or a 180+ day pool — e.g. a regulated
+stablecoin, where freeze authority is by design), and the memo says so
+explicitly. See `src/score.js`; every factor explains itself in the memo.
+
+![CLI memo for the offline rug-risk sample](docs/screenshots/cli-memo.png)
+
+## Screenshots
+
+- `docs/screenshots/dashboard-check.png` — dashboard check (BONK, live data)
+- `docs/screenshots/comparison.png` — comparison table (live data)
+- `docs/screenshots/cli-memo.png` — CLI memo (offline sample)
+
+## License
+
+MIT. Scores are a heuristic, not financial advice.
