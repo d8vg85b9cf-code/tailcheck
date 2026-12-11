@@ -46,8 +46,9 @@ TailCheck is not just a lookup box — it works on its own:
   screens each base token end-to-end (score, verdict, red flags) and ranks
   them safest-first. This is the long-tail problem in action: most brand-new
   pools score in the avoid/caution range within minutes of launch.
-  Real run, 2026-12-11: four newest pools scored 44, 41, 29 and 7 — the two
-  thinnest ($1.8k / $1.3k liquidity) flagged AVOID.
+  Real run, 2026-12-11: the eight newest pools scored 22–35 (caution/avoid,
+  low confidence — holder data not yet available), while established
+  tokens checked the same day scored 68–89.
 - **Watch (`watch --every <sec>`)** — re-checks saved tokens on an interval,
   keeps a score history, and alerts on score moves ≥10, liquidity drains
   ≥30%, top-10 concentration jumps ≥10pt, and newly appeared red flags.
@@ -77,10 +78,17 @@ from it, and each memo cites the exact endpoints and fetch timestamps.
   no API key is configured.
 
 The four onchain calls run in parallel and degrade gracefully: a brand-new
-token with no holder data yet still gets a score from the available
-factors, with the gaps named in the memo and confidence lowered. Verified
-against the live Analyst-plan API on 2026-12-11 (BONK, WIF, POPCAT, JUP,
-USDC and a minutes-old pump.fun token).
+token with no holder data yet still gets a score, with the gaps named in
+the memo and confidence lowered. Missing factors are scored at a
+below-average prior (35/100) instead of being renormalized away, so a
+data-poor token cannot outscore a fully documented one. Verified against
+the live Analyst-plan API on 2026-12-11 across 10 established tokens
+(BONK 77, WIF 83, POPCAT 84, JUP 72, USDC 68 caution by design, wSOL 75,
+PYTH 75, RAY 72, MEW 72, FARTCOIN 89) plus new/trending pool patrols;
+CoinGecko authority flags agreed with direct Solana RPC reads on all 10.
+Edge cases covered by tests (`npm test`, 19 tests): nonexistent mint,
+zero liquidity, partial endpoint failure, all-data-missing, wash-trading
+volume ratios, and alert false-positive guards.
 
 Data by CoinGecko.
 

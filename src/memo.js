@@ -28,10 +28,15 @@ export function buildMemo({ facts, result, provenance }) {
   lines.push('');
   lines.push('## Why');
   for (const f of result.factors) {
-    lines.push(`- **${f.label}: ${fmtFigure(f)}** — ${f.note} (factor score ${(f.score * 100).toFixed(0)}/100)`);
+    lines.push(f.missing
+      ? `- **${f.label}: no data** — ${f.note}`
+      : `- **${f.label}: ${fmtFigure(f)}** — ${f.note} (factor score ${(f.score * 100).toFixed(0)}/100)`);
   }
   for (const p of result.penalties) {
     lines.push(`- ⚠️ **Penalty −${p.points}:** ${p.label}.`);
+  }
+  for (const flag of result.flags ?? []) {
+    lines.push(`- ℹ️ ${flag}`);
   }
   if (result.missing.length) {
     lines.push(`- ℹ️ Missing data: ${result.missing.join(', ')}. Score uses available factors only.`);

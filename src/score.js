@@ -49,13 +49,19 @@ export function scoreToken(f) {
   }
 
   // Holder concentration: top10 <=10% = 1, >=60% = 0.
+  // Caveat: for established tokens the top holders are often liquidity
+  // pools, vesting contracts and exchanges, not single dumpers — the
+  // score stays conservative but the note must not overclaim.
   if (f.top10HolderPct != null) {
+    const establishedHolders = f.gtVerified === true && (f.holdersCount ?? 0) >= 100_000;
     factors.push({
       key: 'concentration', label: 'Holder concentration', weight: WEIGHTS.concentration,
       score: clamp01(1 - (f.top10HolderPct - 10) / 50),
       figure: f.top10HolderPct, unit: '% top-10',
       note: f.top10HolderPct >= 50
-        ? 'Top 10 wallets control half the supply — dump risk is high.'
+        ? establishedHolders
+          ? 'Top 10 wallets hold half the supply; for an established token these are often pools/vesting/exchanges, but concentration is still scored conservatively.'
+          : 'Top 10 wallets control half the supply — dump risk is high.'
         : f.top10HolderPct >= 30
           ? 'Noticeable concentration among top holders.'
           : 'Supply is reasonably distributed.',
@@ -77,13 +83,15 @@ export function scoreToken(f) {
   }
 
   // Volume quality: vol/liq ratio. Healthy ~0.05-2x. >10x smells like wash
-  // trading; near-zero means nobody trades it.
+  // trading; near-zero means nobody trades it. Smooth log curve — a step
+  // function made BONK (ratio 2.15) drop from 100 to 60 overnight.
   if (f.volume24hUsd != null && f.liquidityUsd) {
     const ratio = f.volume24hUsd / f.liquidityUsd;
-    const score = ratio < 0.01 ? 0.2
-      : ratio <= 2 ? 1
-      : ratio <= 10 ? 0.6
-      : 0.15;
+    const lr = Math.log10(Math.max(ratio, 1e-4));
+    const score = ratio < 0.05
+      ? clamp01(0.2 + 0.8 * (lr + 3) / (Math.log10(0.05) + 3)) // 0.001x→0.2, 0.05x→1
+      : ratio <= 2 ? 1 // healthy plateau
+      : clamp01(1 - 0.85 * (lr - Math.log10(2)) / (Math.log10(30) - Math.log10(2))); // 2x→1, 30x→0.15
     factors.push({
       key: 'volumeQuality', label: 'Volume quality', weight: WEIGHTS.volumeQuality,
       score, figure: ratio, unit: 'x vol/liq (24h)',
@@ -113,10 +121,30 @@ export function scoreToken(f) {
     });
   }
 
+  // Missing factors are NOT renormalized away: unknown is not neutral.
+  // Each absent factor enters at a below-average prior (0.35) so a token
+  // with little data cannot outscore a fully-documented one. (Before this,
+  // a coin-id lookup with no onchain data scored 98/A.)
+  const FACTOR_DEFS = [
+    ['liquidity', 'Liquidity depth'], ['concentration', 'Holder concentration'],
+    ['age', 'Pool age (oldest tracked)'], ['volumeQuality', 'Volume quality'],
+    ['fdvGap', 'FDV overhang'],
+  ];
+  const present = new Set(factors.map((x) => x.key));
+  for (const [key, label] of FACTOR_DEFS) {
+    if (!present.has(key)) {
+      factors.push({
+        key, label, weight: WEIGHTS[key], score: 0.35, figure: null, unit: '',
+        missing: true,
+        note: 'No data from source — scored at a below-average prior (35/100), not assumed safe.',
+      });
+    }
+  }
+  // Keep canonical factor order for display.
+  factors.sort((a, b) => FACTOR_DEFS.findIndex(([k]) => k === a.key) - FACTOR_DEFS.findIndex(([k]) => k === b.key));
+
   const totalWeight = factors.reduce((s, x) => s + x.weight, 0);
-  let score = totalWeight
-    ? factors.reduce((s, x) => s + x.score * x.weight, 0) / totalWeight
-    : 0;
+  let score = factors.reduce((s, x) => s + x.score * x.weight, 0) / totalWeight;
 
   // Hard penalties for authority risks — these override the weighted mean.
   // Nuance: a live mint/freeze authority on a brand-new token is a rug
@@ -150,13 +178,29 @@ export function scoreToken(f) {
   const missing = ['liquidityUsd', 'top10HolderPct', 'poolAgeDays', 'volume24hUsd', 'marketCapUsd']
     .filter((k) => f[k] == null);
 
+  // Cross-check flag: if CoinGecko's own GT score strongly disagrees with
+  // a benign read, surface it instead of silently overriding either way.
+  const flags = [];
+  if (f.gtScore != null && f.gtScore < 40) {
+    flags.push(`CoinGecko GT score is low (${f.gtScore.toFixed(0)}/100) — source-side trust signals are weak.`);
+  }
+  if (f.isHoneypot == null && f.liquidityUsd != null) {
+    flags.push('Honeypot check inconclusive — source reports "unknown", so sell-blocking was not ruled out.');
+  }
+
   return {
     score: Math.round(score * 100),
     grade: score >= 0.75 ? 'A' : score >= 0.6 ? 'B' : score >= 0.45 ? 'C' : score >= 0.3 ? 'D' : 'F',
     factors,
     penalties,
+    flags,
     missing,
-    confidence: missing.length === 0 ? 'high' : missing.length <= 2 ? 'medium' : 'low',
+    // Confidence tracks missing *factors* (volume quality also vanishes
+    // without liquidity), not just missing raw fields.
+    confidence: (() => {
+      const n = factors.filter((x) => x.missing).length;
+      return n === 0 ? 'high' : n === 1 ? 'medium' : 'low';
+    })(),
   };
 }
 
@@ -170,7 +214,8 @@ export function verdictFor(result) {
   if (result.score < 30) {
     return { level: 'avoid', text: 'AVOID — risk profile matches the classic rug pattern. Do not trade without independent verification.' };
   }
-  if (result.score < 70 || result.penalties.length > 0 || result.confidence === 'low') {
+  if (result.score < 70 || result.penalties.length > 0 || result.confidence === 'low'
+    || (result.flags ?? []).some((x) => x.includes('GT score is low'))) {
     return { level: 'caution', text: 'CAUTION — tradable only with small size and eyes open; see the flags above.' };
   }
   return { level: 'ok', text: 'OK — no major red flags in the available data. Still not financial advice.' };

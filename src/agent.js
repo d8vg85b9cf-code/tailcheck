@@ -152,7 +152,9 @@ export function diffAlerts(before, now) {
   if (!before) return alerts;
   const delta = now.score - before.score;
   if (Math.abs(delta) >= 10) alerts.push(`score moved ${delta > 0 ? '+' : ''}${delta} (${before.score} → ${now.score})`);
-  if (before.liquidityUsd && now.liquidityUsd != null && now.liquidityUsd < before.liquidityUsd * 0.7) {
+  // Guard: on a sub-$10k pool, routine trades swing reserve by >30% —
+  // alerting on that is noise, not a drain signal.
+  if (before.liquidityUsd >= 10_000 && now.liquidityUsd != null && now.liquidityUsd < before.liquidityUsd * 0.7) {
     alerts.push(`liquidity drained ${Math.round((1 - now.liquidityUsd / before.liquidityUsd) * 100)}% ($${Math.round(before.liquidityUsd).toLocaleString()} → $${Math.round(now.liquidityUsd).toLocaleString()})`);
   }
   if (before.top10HolderPct != null && now.top10HolderPct != null && now.top10HolderPct - before.top10HolderPct >= 10) {
