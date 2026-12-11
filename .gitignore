@@ -1,0 +1,3 @@
+.env
+.tailcheck-state.json
+node_modules/

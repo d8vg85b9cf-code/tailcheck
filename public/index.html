@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TailCheck — Solana token due-diligence agent</title>
+<style>
+  :root { --bg:#0b0e14; --card:#12161f; --line:#232a38; --text:#e6e6e6; --muted:#9aa4b2; --accent:#14f195; --warn:#ff8a8a; }
+  * { box-sizing:border-box; }
+  body { font-family:system-ui,-apple-system,sans-serif; margin:2rem auto; max-width:820px; padding:0 1rem; background:var(--bg); color:var(--text); }
+  h1 { font-size:1.7rem; margin-bottom:.2rem; }
+  .sub { color:var(--muted); margin-top:0; }
+  form { display:flex; gap:.5rem; margin:1.2rem 0 .6rem; }
+  input { flex:1; padding:.75rem; border-radius:.5rem; border:1px solid #333; background:var(--card); color:#fff; font-size:1rem; }
+  button { padding:.75rem 1.2rem; border-radius:.5rem; border:0; background:var(--accent); color:#06281a; font-weight:700; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .samples { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; color:var(--muted); font-size:.9rem; }
+  .samples button { background:#1c2230; color:#cfe; font-weight:400; padding:.4rem .7rem; font-size:.85rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:.8rem; padding:1.2rem; margin-top:1rem; }
+  .head { display:flex; justify-content:space-between; align-items:baseline; gap:1rem; flex-wrap:wrap; }
+  .name { font-size:1.25rem; font-weight:700; }
+  .score { font-size:3rem; font-weight:800; line-height:1; }
+  .score small { font-size:1rem; color:var(--muted); font-weight:600; }
+  .bar { height:.6rem; background:var(--line); border-radius:1rem; overflow:hidden; margin:.6rem 0 1rem; }
+  .bar > div { height:100%; background:linear-gradient(90deg,#ff5c5c,#ffc857,var(--accent)); transition:width .4s; }
+  .chips { display:flex; flex-wrap:wrap; gap:.4rem; margin:.6rem 0; }
+  .chip { background:#1c2230; border:1px solid var(--line); border-radius:2rem; padding:.3rem .7rem; font-size:.85rem; }
+  .chip b { color:var(--accent); }
+  .factor { margin:.55rem 0; }
+  .factor .row { display:flex; justify-content:space-between; gap:1rem; font-size:.95rem; }
+  .factor .note { color:var(--muted); font-size:.88rem; }
+  .fbar { height:.35rem; background:var(--line); border-radius:1rem; overflow:hidden; margin-top:.25rem; }
+  .fbar > div { height:100%; background:var(--accent); }
+  .warn { color:var(--warn); }
+  .src { color:var(--muted); font-size:.85rem; }
+  pre { white-space:pre-wrap; background:var(--bg); padding:1rem; border-radius:.5rem; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  th, td { text-align:left; padding:.5rem .4rem; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  td.num, th.num { text-align:right; }
+  footer { margin-top:2rem; }
+</style>
+</head>
+<body>
+<h1>🕵️ TailCheck</h1>
+<p class="sub">Solana token due-diligence agent. Paste a mint address or coin id — every figure in the memo is traceable to CoinGecko data. Paste several, comma-separated, to compare.</p>
+<form id="f">
+  <input id="q" placeholder="Solana mint address, coin id, or several comma-separated" autocomplete="off" spellcheck="false">
+  <button id="go">Check</button>
+</form>
+<div class="samples">
+  <span>Try:</span>
+  <button data-q="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
+  <button data-q="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</button>
+  <button data-q="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>
+  <button data-q="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr">Compare memes</button>
+  <span>· offline samples:</span>
+  <button data-q="healthy">healthy</button>
+  <button data-q="mid">mid</button>
+  <button data-q="risky">risky</button>
+</div>
+<div id="out"></div>
+<footer class="src">Data by CoinGecko · Scores are a transparent heuristic, not financial advice.</footer>
+<script>
+const out = document.getElementById('out');
+const go = document.getElementById('go');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd = (v) => v == null ? 'n/a' : v >= 1e9 ? '$' + (v/1e9).toFixed(2) + 'B' : v >= 1e6 ? '$' + (v/1e6).toFixed(2) + 'M' : v >= 1e3 ? '$' + (v/1e3).toFixed(1) + 'k' : '$' + Math.round(v);
+const figure = (f) => f.unit === 'USD' ? usd(f.figure)
+  : f.unit === '% top-10' ? f.figure.toFixed(1) + '%'
+  : f.unit === 'days' ? Math.round(f.figure) + ' days'
+  : f.figure.toFixed(2) + f.unit;
+
+function renderCheck(d, q) {
+  const factors = d.result.factors.map((f) => `
+    <div class="factor">
+      <div class="row"><span><b>${esc(f.label)}</b> — ${esc(figure(f))}</span><span>${Math.round(f.score*100)}/100</span></div>
+      <div class="fbar"><div style="width:${Math.round(f.score*100)}%"></div></div>
+      <div class="note">${esc(f.note)}</div>
+    </div>`).join('');
+  const penalties = d.result.penalties.map((p) =>
+    `<div class="factor warn">⚠️ <b>−${p.points}</b> ${esc(p.label)}</div>`).join('');
+  const missing = d.result.missing.length
+    ? `<div class="factor src">ℹ️ Missing data: ${esc(d.result.missing.join(', '))}. Score uses available factors only.</div>` : '';
+  const chips = [
+    ['Market cap', usd(d.facts.marketCapUsd)],
+    ['FDV', usd(d.facts.fdvUsd)],
+    ['24h volume', usd(d.facts.volume24hUsd)],
+    ['Holders', d.facts.holdersCount == null ? 'n/a' : d.facts.holdersCount.toLocaleString()],
+    ['Pools tracked', d.facts.poolCount ?? 'n/a'],
+    ['Confidence', d.result.confidence],
+  ].map(([k, v]) => `<span class="chip">${esc(k)} <b>${esc(v)}</b></span>`).join('');
+  return `<div class="card">
+    <div class="head">
+      <div class="name">${esc(d.facts.name ?? q)} ${d.facts.symbol ? '(' + esc(d.facts.symbol) + ')' : ''}</div>
+      <div class="score">${d.result.score}<small>/100 · grade ${esc(d.result.grade)}</small></div>
+    </div>
+    <div class="bar"><div style="width:${d.result.score}%"></div></div>
+    <div class="chips">${chips}</div>
+    ${factors}${penalties}${missing}
+    <p class="src">Sources: ${d.provenance.map((p) => esc(p.source)).join('; ')} · Data by CoinGecko</p>
+    <details><summary>Full memo</summary><pre>${esc(d.memo)}</pre></details>
+  </div>`;
+}
+
+function renderCompare(rows) {
+  const body = rows.map((r) => r.error
+    ? `<tr><td colspan="6" class="warn">✗ ${esc(r.input)}: ${esc(r.error)}</td></tr>`
+    : `<tr>
+        <td><b>${esc(r.name ?? r.input)}</b> (${esc(r.symbol ?? '?')})</td>
+        <td class="num"><b>${r.score}</b>/100 (${esc(r.grade)})</td>
+        <td class="num">${usd(r.liquidityUsd)}</td>
+        <td class="num">${r.top10HolderPct == null ? 'n/a' : r.top10HolderPct.toFixed(1) + '%'}</td>
+        <td class="num">${r.poolAgeDays == null ? 'n/a' : Math.round(r.poolAgeDays) + 'd'}</td>
+        <td>${r.penalties.length ? '<span class="warn">⚠️ ' + esc(r.penalties.join('; ')) + '</span>' : '—'}</td>
+      </tr>`).join('');
+  return `<div class="card">
+    <div class="name">Comparison — safest first</div>
+    <table>
+      <tr><th>Token</th><th class="num">Safety</th><th class="num">Liquidity</th><th class="num">Top-10</th><th class="num">Pool age</th><th>Red flags</th></tr>
+      ${body}
+    </table>
+    <p class="src">Data by CoinGecko · Scores are a transparent heuristic, not financial advice.</p>
+  </div>`;
+}
+
+async function check(q) {
+  if (!q) return;
+  go.disabled = true;
+  out.innerHTML = '<div class="card">Checking…</div>';
+  try {
+    const multi = q.includes(',');
+    const r = await fetch((multi ? '/api/compare?q=' : '/api/check?q=') + encodeURIComponent(q));
+    const d = await r.json();
+    if (d.error) { out.innerHTML = '<div class="card warn">' + esc(d.error) + '</div>'; return; }
+    out.innerHTML = multi ? renderCompare(d) : renderCheck(d, q);
+  } catch (e) {
+    out.innerHTML = '<div class="card warn">' + esc(e.message) + '</div>';
+  } finally {
+    go.disabled = false;
+  }
+}
+document.getElementById('f').onsubmit = (e) => { e.preventDefault(); check(document.getElementById('q').value.trim()); };
+document.querySelectorAll('.samples button').forEach((b) => b.onclick = () => {
+  document.getElementById('q').value = b.dataset.q;
+  check(b.dataset.q);
+});
+</script>
+</body>
+</html>
